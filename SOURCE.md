@@ -18,8 +18,9 @@ Question text and reference answers are copied without correction. The only
 solver-facing addition is an answer-file instruction. Images are not converted:
 all selected questions are text-only. The generator preserves source IDs,
 answer types and the reference rationale; only the question is in the container
-build context. References and optional judge credentials stay in `tests/`, which
-Harbor supplies during verification after the solver has stopped.
+build context. References and optional judge credentials stay in the local
+`tests/` directory. Harbor mounts it read-only in a separate verifier container
+after stopping the solver and collecting its answer.
 
 The grading policy is informed by the [official HLE evaluator](https://github.com/centerforaisafety/hle/blob/22ed3074b1e7b134bcbc09028d0ba320839b0655/hle_eval/run_judge_results.py),
 but this adapter has its own prompt and answer-file interface. It uses exact option

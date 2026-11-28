@@ -11,6 +11,7 @@ import pyarrow.parquet as pq
 
 
 ROOT = Path(__file__).resolve().parent
+PYTHON_IMAGE = "python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df"
 
 
 def write(path, text):
@@ -52,6 +53,7 @@ def prepare(source, output, judge_config=None, split=None):
         selected.append(row)
     if output.exists():
         raise FileExistsError("Choose a new output directory; existing tasks are not overwritten")
+    output.mkdir(mode=0o700, parents=True)
     for row in selected:
         task = output / "tasks" / ("HLE-" + row["id"])
         canary = row.get("canary") or ""
@@ -62,16 +64,19 @@ def prepare(source, output, judge_config=None, split=None):
             question = canary + "\n\n" + question
         write(task / "instruction.md", question)
         write(task / "environment" / "question.md", question)
-        write(task / "environment" / "Dockerfile", "FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df\nWORKDIR /app\nCOPY question.md /app/question.md\n")
+        write(task / "environment" / "Dockerfile", f"FROM {PYTHON_IMAGE}\nWORKDIR /app\nCOPY question.md /app/question.md\n")
         write(task / "task.toml", f'''schema_version = "1.4"
 source = "https://huggingface.co/datasets/cais/hle-diamond"
+artifacts = ["/app/answer.txt"]
 [metadata]
 benchmark = "{benchmark_id}"
 [agent]
 timeout_sec = 1110.0
 [verifier]
 timeout_sec = 180.0
-environment_mode = "shared"
+environment_mode = "separate"
+[verifier.environment]
+docker_image = "{PYTHON_IMAGE}"
 [environment]
 build_timeout_sec = 900.0
 cpus = 2
@@ -84,11 +89,18 @@ network_mode = "public"
         shutil.copyfile(ROOT / "grade.py", task / "tests" / "grade.py")
         if judge_config:
             shutil.copyfile(judge_config, task / "tests" / "judge.json")
+            (task / "tests" / "judge.json").chmod(0o600)
+        # The verifier uses the base image and reads private inputs only at runtime.
+        write(task / "tests" / "docker-compose.yaml",
+              'services:\n  main:\n    volumes:\n      - "${CONTEXT_DIR}:/tests:ro"\n')
         write(task / "tests" / "test.sh",
               "#!/bin/bash\nset -eu\n"
+              "if [ -L /app/answer.txt ] || { [ -e /app/answer.txt ] && [ ! -f /app/answer.txt ]; }; then\n"
+              "  echo 'Expected a regular answer file' >&2; exit 1\nfi\n"
               "if [ -f /app/answer.txt ]; then cp /app/answer.txt /logs/verifier/answer.txt; fi\n"
               "python3 /tests/grade.py --reference /tests/reference.json "
               "--answer /app/answer.txt --judge-config /tests/judge.json --output /logs/verifier\n")
+        (task / "tests" / "test.sh").chmod(0o755)
     summary = {"dataset_revision": manifest["dataset"]["revision"], "source_sha256": digest,
                "benchmark_id": benchmark_id, "count": len(selected),
                "answer_types": dict(Counter(r["answer_type"] for r in selected)),

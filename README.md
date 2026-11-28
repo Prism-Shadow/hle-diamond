@@ -18,7 +18,6 @@ From the root of this data repository, at the commit named in the Case statement
 
 ```bash
 python -m pip install -r requirements.txt
-umask 077
 for split in train test; do
   python prepare.py \
     --source /path/to/test-00000-of-00001.parquet \
@@ -73,9 +72,10 @@ for updates and version selection. Freeze the evolved state before reviewing Tes
 results. Use the same model, solver budget, tool permissions and judge in both Test jobs.
 For one task, add its path to the split job, e.g. `-p generated/train/tasks/HLE-67350e81673a2dca558d3cf0` with `-c job-train.yaml`. The Case statements give the exact path for each question.
 For three independent attempts, use three job names; retain every started attempt.
-Each question gets a fresh container/session. The question requests only the final
-answer in `/app/answer.txt`. The grader runs after the solver stops. An outer Agent
-orchestration process may read the rubric; the solver must never receive `tests/`.
+Each question gets a fresh solver container/session. The solver writes its final
+answer to `/app/answer.txt`. Harbor collects the answer and stops the solver
+container before starting a separate verifier. Only that verifier mounts the local
+`tests/` directory with the reference and private judge configuration, read-only.
 
 This initial template uses public networking for API access. It does **not** enforce
 a closed-book network policy. Record allowed tools/network access when comparing
@@ -87,7 +87,7 @@ with a no-tools leaderboard.
 - Multiple choice: one option letter, case-insensitive; multiple alternatives or explanations in the answer file do not match.
 - Short answers: identical strings pass; other nonempty answers go to the fixed judge. Equivalent notation and units may pass. Case, signs, conditions and units are not blindly stripped.
 - A completed solver with no final answer receives 0. Solver/API/timeout errors are execution failures; do not interpret their verifier output as a valid answer score.
-- If the judge hits its output limit, the verifier streams a retry on the saved answer with an 8,192-token limit, then 16,384 if needed. It records each judge attempt. A remaining truncation, API error or invalid JSON produces `grading_error` and **no reward file**. Regrade the saved answer and retain the original failure.
+- If the judge hits its output limit, the verifier streams a retry on the saved answer with an 8,192-token limit, then 16,384 if needed. A successful judgment records the attempts. A remaining truncation, API error or invalid JSON records `grading_error` and the error type, with **no reward file**. Regrade the saved answer and retain the original failure.
 
 `grading.json` records the method, judge model, decision and judge token usage.
 `reward.txt` is 0 or 1. The verifier saves the submitted `answer.txt` alongside
@@ -120,7 +120,7 @@ python smoke_dsh.py \
 
 The dedicated config directory must contain **only** `.env` and
 `profiles/headless/cordis.patch.yml`. Configure DSH's `openai-completions` provider
-and exact model there; see the [SCNet DSH instructions](https://www.scnet.cn/help/docs/mainsite/mass/tools/deepseek-harness.html).
+and exact model there; see the [SCNet DSH instructions](https://www.scnet.cn/help/docs/mainsite/maas/tools/deepseek-harness.html).
 The runner mounts just that configuration and one question workspace, never the
 dataset, selected manifest, references or repository. It removes the container
 before grading on the host. Local traces may contain question text: keep `runs/`

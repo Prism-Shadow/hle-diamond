@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,8 +21,12 @@ def run(task, config_home, output, judge_config, image, timeout):
     workspace.mkdir()
     shutil.copyfile(task / "environment" / "question.md", workspace / "question.md")
     name = "hle-smoke-" + uuid.uuid4().hex[:12]
+    info = subprocess.check_output(["docker", "info", "--format", "{{json .SecurityOptions}}"], text=True)
+    # Root in rootless Docker maps to the host user who owns the private mounts.
+    user = "0:0" if "name=rootless" in (json.loads(info) or []) else f"{os.getuid()}:{os.getgid()}"
     # Mount only this question and the dedicated DSH profile/credentials, never the task root.
     command = ["docker", "run", "--name", name, "--cpus", "2", "--memory", "4g",
+               "--user", user, "--env", "HOME=/tmp",
                "--mount", f"type=bind,src={workspace.resolve()},dst=/app",
                "--mount", f"type=bind,src={config_home.resolve()},dst=/home/node/.dsh,readonly",
                "--env", "DSH_HOME=/tmp/dsh", "--entrypoint", "sh", image, "-c",
