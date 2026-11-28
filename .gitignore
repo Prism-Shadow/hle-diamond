@@ -1,0 +1,6 @@
+/generated/
+/runs/
+/judge.json
+/__pycache__/
+/jobs/
+*.parquet
